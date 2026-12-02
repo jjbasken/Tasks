@@ -1,3 +1,17 @@
-# cloudflared 2026.10.4 fixes the previously accepted upstream CVEs.
-# Keep the tunnel scan's configured ignore file, with no accepted vulnerabilities.
-vulnerabilities: []
+# Accepted risk for the upstream cloudflared image, which we cannot rebuild.
+# Applied only to the tunnel container scan. Each entry expires; when it
+# does, the scan fails again — bump cloudflared or re-review then.
+#
+# cloudflared 2026.11.2 (latest release as of 2026-12-01) ships a statically
+# linked Go binary on a Debian 13 base. The flagged packages are base-image
+# libraries that cloudflared, the container's only process, never loads.
+vulnerabilities:
+  - id: CVE-2026-107494
+    statement: Debian libssl3t64 QUIC DoS, fix deferred by Debian; cloudflared is static Go and does not load libssl
+    expired_at: 2026-12-31
+  - id: CVE-2026-124709
+    statement: Debian libssl3t64 QUIC memory-leak DoS, fix deferred by Debian; cloudflared is static Go and does not load libssl
+    expired_at: 2026-12-31
+  - id: CVE-2026-124851
+    statement: Debian libzstd1 info disclosure; fixed in 1.5.7+dfsg-1+deb13u1, awaiting cloudflared rebuild; not loaded by cloudflared
+    expired_at: 2026-12-31
