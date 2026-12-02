@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { NotePayload } from '@tasks/shared'
 import { Sidebar } from '../components/Sidebar.js'
 import { NotesNav } from '../components/notes/NotesNav.js'
@@ -14,7 +14,7 @@ import { useListsList } from '../hooks/useLists.js'
 import { encryptNote, hasPendingWrites, noteActions, notesQueryKey, useAllNotes, useListKeys, type NotesCache } from '../hooks/useNotes.js'
 import { useOfflineSync } from '../hooks/useOfflineSync.js'
 import { useNetworkStatus } from '../hooks/useNetworkStatus.js'
-import { trpc } from '../lib/trpc.js'
+import { useTRPC, useTRPCClient } from '../lib/trpc.js'
 import {
   liveTagIds, matchesSearch, matchesView, newNotePayload, sortNotes, stripNote, tagPath,
   type DecryptedNote, type DecryptedTag, type NoteView, type SortOrder,
@@ -44,7 +44,8 @@ export function NotesPage() {
   const keys = useListKeys(lists)
   const { notes, tags, isLoading } = useAllNotes(keys)
   const actions = useMemo(() => noteActions(keys), [keys])
-  const utils = trpc.useUtils()
+  const trpc = useTRPC()
+  const client = useTRPCClient()
   const queryClient = useQueryClient()
   const { sync } = useOfflineSync()
   const online = useNetworkStatus()
@@ -204,33 +205,33 @@ export function NotesPage() {
     const createdTags: DecryptedTag[] = []
     const tagIds = liveTagIds(current, sourceTags).map(id => ensureTagPath(toListId, tagPath(sourceTags, id), createdTags)).filter((id): id is string => !!id)
     const payload: NotePayload = { ...stripNote(current), tag_ids: tagIds }
-    const rows = await utils.client.files.forList.query({ listId: current.listId })
+    const rows = await client.files.forList.query({ listId: current.listId })
     const files = rows.filter(r => r.noteId === current.id).map(row => {
       const meta = decryptMetadata(row, fromKey)
       if (!meta) throw new Error('An attachment could not be decrypted, so the note cannot be moved.')
       const { id, uploaded: _u, createdAt: _c, noteId: _n, ...metadata } = meta
       return { id, encryptedMetadata: encryptMetadata(metadata, toKey) }
     })
-    await utils.client.notes.move.mutate({ noteId: current.id, listId: current.listId, toListId, encryptedPayload: encryptNote(payload, toKey), files })
+    await client.notes.move.mutate({ noteId: current.id, listId: current.listId, toListId, encryptedPayload: encryptNote(payload, toKey), files })
     queryClient.setQueryData<NotesCache>(notesQueryKey(current.listId), cache => cache && { ...cache, notes: cache.notes.filter(n => n.id !== current.id) })
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: notesQueryKey(current.listId) }),
       queryClient.invalidateQueries({ queryKey: notesQueryKey(toListId) }),
-      utils.files.forList.invalidate(),
+      queryClient.invalidateQueries(trpc.files.forList.pathFilter()),
     ])
     if (scope !== 'all') setScope(toListId)
     setSelectedId(current.id)
   }
 
   // Attachments for every list in scope; one cheap metadata query per list.
-  const fileQueries = trpc.useQueries(t => [...keys.keys()].filter(id => scope === 'all' || id === scope).map(listId => t.files.forList({ listId }, { enabled: online, staleTime: 60_000 })))
   const fileListIds = [...keys.keys()].filter(id => scope === 'all' || id === scope)
+  const fileQueries = useQueries({ queries: fileListIds.map(listId => trpc.files.forList.queryOptions({ listId }, { enabled: online, staleTime: 60_000 })) })
   const fileStamp = fileQueries.map(q => q.dataUpdatedAt).join(',')
   const attachments = useMemo(() => fileListIds.flatMap((listId, i) => {
     const key = keys.get(listId)
     return key ? (fileQueries[i]?.data ?? []).flatMap(row => { const a = decryptMetadata(row, key); return a ? [{ ...a, listId }] : [] }) : []
   }), [fileStamp, keys, scope])
-  const usage = trpc.files.usage.useQuery(undefined, { enabled: online && activeView.kind === 'files' })
+  const usage = useQuery(trpc.files.usage.queryOptions(undefined, { enabled: online && activeView.kind === 'files' }))
 
   const noteAttachments = selected ? attachments.filter(a => a.noteId === selected.id) : []
 
@@ -240,14 +241,14 @@ export function NotesPage() {
     const key = keys.get(note.listId)
     if (!key) return null
     try {
-      const rows = await utils.files.forList.fetch({ listId: note.listId })
+      const rows = await queryClient.fetchQuery(trpc.files.forList.queryOptions({ listId: note.listId }))
       const row = rows.find(r => r.id === attachmentId && r.uploaded)
       const owner = row && latestNote(row.noteId)
       if (!owner || (owner.protected && !gate.unlocked)) return null
       const meta = row && decryptMetadata(row, key)
       return meta ? await attachmentUrl(meta) : null
     } catch { return null }
-  }, [selectedId, keys, utils, gate.unlocked])
+  }, [selectedId, keys, trpc, queryClient, gate.unlocked])
 
   async function openAttachment(attachment: Attachment) {
     try {
@@ -267,19 +268,19 @@ export function NotesPage() {
     const uploaded: Attachment[] = []
     try {
       await requireSynced(noteId)
-      const { maxFile } = await utils.files.usage.fetch()
+      const { maxFile } = await queryClient.fetchQuery(trpc.files.usage.queryOptions())
       for (const [i, file] of files.entries()) {
         if (file.size + 40 > maxFile) throw new Error(`${file.name} is larger than the ${Math.floor(maxFile / 1024 / 1024)} MB limit.`)
         setAttachmentBusy(`Encrypting and uploading ${file.name} (${i + 1} of ${files.length})…`)
-        const { id, meta } = await uploadAttachment(utils.client.files, { listId: note.listId, noteId, file, listKey: key })
+        const { id, meta } = await uploadAttachment(client.files, { listId: note.listId, noteId, file, listKey: key })
         uploaded.push({ ...meta, id, uploaded: true, createdAt: Date.now(), noteId })
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The upload failed')
     } finally {
       setAttachmentBusy(null)
-      utils.files.forList.invalidate({ listId: note.listId })
-      utils.files.usage.invalidate()
+      queryClient.invalidateQueries({ queryKey: trpc.files.forList.queryKey({ listId: note.listId }) })
+      queryClient.invalidateQueries({ queryKey: trpc.files.usage.queryKey() })
     }
     const current = latestNote(noteId)
     if (current && uploaded.length) save(current, { ...stripNote(current), attachment_ids: [...current.attachment_ids, ...uploaded.map(a => a.id)] })
@@ -291,14 +292,14 @@ export function NotesPage() {
       const owner = latestNote(noteId)
       if (owner?.protected && !(await gate.requestUnlock('Deleting a protected attachment needs your passphrase.'))) return
       if (owner?.locked) throw new Error('Allow editing of this note before deleting attachments.')
-      await utils.client.files.delete.mutate({ fileId: attachment.id })
+      await client.files.delete.mutate({ fileId: attachment.id })
       const current = latestNote(noteId)
       if (current) save(current, { ...stripNote(current), attachment_ids: current.attachment_ids.filter(id => id !== attachment.id) })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete the attachment. Check your connection.')
     } finally {
-      utils.files.forList.invalidate()
-      utils.files.usage.invalidate()
+      queryClient.invalidateQueries(trpc.files.forList.pathFilter())
+      queryClient.invalidateQueries({ queryKey: trpc.files.usage.queryKey() })
     }
   }
 

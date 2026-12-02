@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { trpc } from '../lib/trpc.js'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useTRPC, useTRPCClient } from '../lib/trpc.js'
 import { session } from '../lib/session.js'
 import { encryptSymmetric, generateListKey, fromBase64, sealToPublicKey, decryptSymmetric, publicKeyFingerprint } from '@tasks/shared'
 import { encryptListName } from '../lib/listCrypto.js'
@@ -19,12 +20,14 @@ type InviteCandidate = {
 export function ListsPage() {
   const navigate = useNavigate()
   const { data: lists, refetch } = useListsList()
-  const createList = trpc.lists.create.useMutation({ onSuccess: () => refetch() })
-  const inviteMutation = trpc.lists.invite.useMutation({ onSuccess: () => refetch() })
-  const deleteMutation = trpc.lists.delete.useMutation({ onSuccess: () => refetch() })
-  const leaveMutation = trpc.lists.leave.useMutation({ onSuccess: () => refetch() })
+  const trpc = useTRPC()
+  const client = useTRPCClient()
+  const queryClient = useQueryClient()
+  const createList = useMutation(trpc.lists.create.mutationOptions({ onSuccess: () => refetch() }))
+  const inviteMutation = useMutation(trpc.lists.invite.mutationOptions({ onSuccess: () => refetch() }))
+  const deleteMutation = useMutation(trpc.lists.delete.mutationOptions({ onSuccess: () => refetch() }))
+  const leaveMutation = useMutation(trpc.lists.leave.mutationOptions({ onSuccess: () => refetch() }))
 
-  const utils = trpc.useUtils()
   const isOnline = useNetworkStatus()
   const [newListName, setNewListName] = useState('')
   const [activeListId] = useState<string>('')
@@ -63,7 +66,7 @@ export function ListsPage() {
     if (!inviteListId) return
     setError(null)
     try {
-      const invitee = await utils.users.search.fetch({ username: inviteUsername })
+      const invitee = await queryClient.fetchQuery(trpc.users.search.queryOptions({ username: inviteUsername }))
       if (!invitee) { setError('User not found'); return }
       const status = checkPublicKey(invitee.username, invitee.publicKey)
       if (status === 'mismatch') {
@@ -100,7 +103,7 @@ export function ListsPage() {
         return
       }
       const listKeyB64 = decryptSymmetric(JSON.parse(list.encryptedListKey), stretchKey)
-      await utils.client.lists.rename.mutate({ listId: list.id, encryptedName: encryptListName(list.name, listKeyB64) })
+      await client.lists.rename.mutate({ listId: list.id, encryptedName: encryptListName(list.name, listKeyB64) })
       const sealedKey = sealToPublicKey(fromBase64(listKeyB64), inviteCandidate.publicKey)
       await inviteMutation.mutateAsync({ listId: inviteListId, inviteeUsername: inviteCandidate.username, encryptedListKey: sealedKey })
       closeInvite()
@@ -124,7 +127,7 @@ export function ListsPage() {
     setConfirmTaskCount(null)
     setConfirmList(list)
     // Counting rows needs no decryption; a failure just falls back to vaguer wording.
-    utils.tasks.list.fetch({ listId: list.id })
+    queryClient.fetchQuery(trpc.tasks.list.queryOptions({ listId: list.id }))
       .then(rows => setConfirmTaskCount(rows.length))
       .catch(() => setConfirmTaskCount(null))
   }

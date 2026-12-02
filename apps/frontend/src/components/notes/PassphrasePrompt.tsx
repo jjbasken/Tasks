@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { trpc } from '../../lib/trpc.js'
+import { useTRPCClient } from '../../lib/trpc.js'
 import { protection } from '../../lib/protection.js'
 
 type Pending = { reason: string; resolve: (ok: boolean) => void }
@@ -9,7 +9,7 @@ type Pending = { reason: string; resolve: (ok: boolean) => void }
  * immediately when a recent unlock is still valid. Render `prompt` once.
  */
 export function useProtectionGate() {
-  const utils = trpc.useUtils()
+  const client = useTRPCClient()
   const [pending, setPending] = useState<Pending | null>(null)
   // Re-render when the unlock window opens or closes.
   const unlocked = useSyncExternalStore(protection.subscribe, protection.isUnlocked)
@@ -29,7 +29,7 @@ export function useProtectionGate() {
   const prompt = pending && (
     <PassphraseModal
       reason={pending.reason}
-      loadSalt={() => utils.client.auth.kdfSalt.query().then(r => r.kdfSalt)}
+      loadSalt={() => client.auth.kdfSalt.query().then(r => r.kdfSalt)}
       onDone={finish}
     />
   )

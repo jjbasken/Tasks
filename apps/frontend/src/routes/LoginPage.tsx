@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router'
 import { useAuth } from '../hooks/useAuth.js'
-import { trpc } from '../lib/trpc.js'
+import { useQuery } from '@tanstack/react-query'
+import { useTRPC } from '../lib/trpc.js'
 
 export function LoginPage() {
   const { login } = useAuth()
-  const { data: bootstrapData } = trpc.auth.isBootstrap.useQuery()
+  const trpc = useTRPC()
+  const { data: bootstrapData } = useQuery(trpc.auth.isBootstrap.queryOptions())
   const navigate = useNavigate()
   const [username, setUsername] = useState('')
   const [passphrase, setPassphrase] = useState('')
