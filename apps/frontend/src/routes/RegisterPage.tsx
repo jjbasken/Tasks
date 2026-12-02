@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { useNavigate, useLocation } from 'react-router'
 import { useAuth } from '../hooks/useAuth.js'
-import { trpc } from '../lib/trpc.js'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTRPC } from '../lib/trpc.js'
 
 export function RegisterPage() {
   const { register } = useAuth()
-  const utils = trpc.useUtils()
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  const invalidateUsers = () => queryClient.invalidateQueries({ queryKey: trpc.users.list.queryKey() })
   const navigate = useNavigate()
   const location = useLocation()
   const isBootstrapSetup = location.pathname === '/setup'
@@ -18,12 +21,12 @@ export function RegisterPage() {
   const [success, setSuccess] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
-  const { data: userList } = trpc.users.list.useQuery()
-  const meQuery = trpc.users.me.useQuery()
-  const setAdminMutation = trpc.users.setAdmin.useMutation({
-    onSettled: () => utils.users.list.invalidate(),
-  })
-  const revokeSessionsMutation = trpc.users.revokeSessions.useMutation()
+  const { data: userList } = useQuery(trpc.users.list.queryOptions())
+  const meQuery = useQuery(trpc.users.me.queryOptions())
+  const setAdminMutation = useMutation(trpc.users.setAdmin.mutationOptions({
+    onSettled: invalidateUsers,
+  }))
+  const revokeSessionsMutation = useMutation(trpc.users.revokeSessions.mutationOptions())
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -40,7 +43,7 @@ export function RegisterPage() {
       setPassphrase('')
       setConfirmPassphrase('')
       setIsAdmin(false)
-      utils.users.list.invalidate()
+      invalidateUsers()
     } catch (err: any) {
       setError(err?.message ?? 'Registration failed')
     } finally {

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, Link } from 'react-router'
-import { trpc } from '../lib/trpc.js'
+import { useMutation } from '@tanstack/react-query'
+import { useTRPC, useTRPCClient } from '../lib/trpc.js'
 import { useAuth, type DeviceKeyBundle } from '../hooks/useAuth.js'
 import { pinPublicKey } from '../lib/keyPinning.js'
 import { initCrypto, generateKeypair, openSeal, deviceVerificationCode } from '@tasks/shared'
@@ -18,8 +19,9 @@ type PendingState = {
 export function RequestDevicePage() {
   const navigate = useNavigate()
   const { unlockDevice } = useAuth()
-  const utils = trpc.useUtils()
-  const requestApproval = trpc.devices.requestApproval.useMutation()
+  const trpc = useTRPC()
+  const client = useTRPCClient()
+  const requestApproval = useMutation(trpc.devices.requestApproval.mutationOptions())
 
   const [stage, setStage] = useState<Stage>('form')
   const [username, setUsername] = useState('')
@@ -72,7 +74,7 @@ export function RequestDevicePage() {
       if (!p) return
       polling = true
       try {
-        const result = received ?? await utils.client.devices.checkApproval.mutate({
+        const result = received ?? await client.devices.checkApproval.mutate({
           deviceId: p.deviceId,
           pendingToken: p.pendingToken,
         })

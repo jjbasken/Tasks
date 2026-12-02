@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
 import { decryptSymmetric, fromBase64, type NotePayload } from '@tasks/shared'
-import { trpc } from '../../lib/trpc.js'
+import { useQuery } from '@tanstack/react-query'
+import { useTRPC } from '../../lib/trpc.js'
 import { displayTitle, normalizeNote } from '../../lib/notesModel.js'
 import { MarkdownPreview } from './MarkdownPreview.js'
 
 type Props = { noteId: string; listKey: string; onRestore: (payload: NotePayload) => void; onClose: () => void }
 
 export function RevisionHistory({ noteId, listKey, onRestore, onClose }: Props) {
-  const query = trpc.notes.revisions.useQuery({ noteId }, { staleTime: 0 })
+  const trpc = useTRPC()
+  const query = useQuery(trpc.notes.revisions.queryOptions({ noteId }, { staleTime: 0 }))
   const revisions = useMemo(() => {
     const key = fromBase64(listKey)
     return (query.data ?? []).flatMap(r => {

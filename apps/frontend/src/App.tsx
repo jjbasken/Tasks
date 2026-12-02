@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router'
 import { useState, type ReactNode } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { trpc, createTrpcClient } from './lib/trpc.js'
+import { TRPCProvider, createTrpcClient } from './lib/trpc.js'
 import { queryClient } from './lib/queryClient.js'
 import { session } from './lib/session.js'
 import { AuthProvider, useAuth } from './hooks/useAuth.js'
@@ -24,8 +24,8 @@ function AdminRoute({ children }: { children: ReactNode }) {
 export function App() {
   const [trpcClient] = useState(() => createTrpcClient(() => session.getToken()))
   return (
-    <trpc.Provider client={trpcClient} queryClient={queryClient}>
-      <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={queryClient}>
+      <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
         <AuthProvider>
           <BrowserRouter>
             <OfflineBanner />
@@ -45,7 +45,7 @@ export function App() {
             </Routes>
           </BrowserRouter>
         </AuthProvider>
-      </QueryClientProvider>
-    </trpc.Provider>
+      </TRPCProvider>
+    </QueryClientProvider>
   )
 }

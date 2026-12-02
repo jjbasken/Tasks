@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { trpc } from '../lib/trpc.js'
+import { useTRPC, useTRPCClient } from '../lib/trpc.js'
 import { useQueryClient } from '@tanstack/react-query'
 import { applyQueuedChanges, applyQueuedNoteChanges, isNoteMutation, offlineQueue } from '../lib/offlineQueue.js'
 import { session } from '../lib/session.js'
@@ -13,7 +13,8 @@ let syncing: Promise<void> | null = null
 
 export function useOfflineSync() {
   const { isLoggedIn, unlockCount } = useAuth()
-  const utils = trpc.useUtils()
+  const trpc = useTRPC()
+  const client = useTRPCClient()
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const revision = useSyncExternalStore(offlineQueue.subscribe, offlineQueue.getRevision)
@@ -28,7 +29,7 @@ export function useOfflineSync() {
       : replay()
     syncing = run.finally(() => { syncing = null })
     return syncing
-  }, [isLoggedIn, utils, queryClient])
+  }, [isLoggedIn, trpc, client, queryClient])
 
   async function replay() {
     const userId = session.getUserId()
@@ -41,8 +42,8 @@ export function useOfflineSync() {
         next: () => offlineQueue.getAll(userId)[0],
         canContinue: () => navigator.onLine && session.getUserId() === userId && !!session.getToken(),
         send: mutation => isNoteMutation(mutation)
-          ? sendQueuedNoteMutation(utils.client, mutation)
-          : sendQueuedMutation(utils.client.tasks, mutation),
+          ? sendQueuedNoteMutation(client, mutation)
+          : sendQueuedMutation(client.tasks, mutation),
         acknowledge: mutation => {
           // Fold the acknowledged write into the cached server state first, so
           // removing it from the outbox does not flash the previous version.
@@ -50,7 +51,7 @@ export function useOfflineSync() {
             if (isNoteMutation(mutation)) {
               queryClient.setQueryData<NotesCache>(notesQueryKey(mutation.listId), cache => cache && { ...cache, ...applyQueuedNoteChanges(cache, mutation.listId, [mutation]) })
             } else {
-              utils.tasks.list.setData({ listId: mutation.listId }, rows => applyQueuedChanges(rows ?? [], mutation.listId, [mutation]))
+              queryClient.setQueryData(trpc.tasks.list.queryKey({ listId: mutation.listId }), rows => applyQueuedChanges(rows ?? [], mutation.listId, [mutation]))
             }
           }
           offlineQueue.remove(mutation.id, userId)
@@ -63,7 +64,7 @@ export function useOfflineSync() {
         : 'Changes are saved on this device. Sync failed; retry when the connection or access is restored.')
     } finally {
       if (session.getUserId() === userId) {
-        affected.forEach(listId => { utils.tasks.list.invalidate({ listId }) })
+        affected.forEach(listId => { queryClient.invalidateQueries({ queryKey: trpc.tasks.list.queryKey({ listId }) }) })
         affectedNotes.forEach(listId => { queryClient.invalidateQueries({ queryKey: notesQueryKey(listId) }) })
       }
     }

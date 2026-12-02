@@ -2,7 +2,7 @@ import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { decryptSymmetric, encryptSymmetric, fromBase64 } from '@tasks/shared'
 import type { NotePayload, TagPayload } from '@tasks/shared'
-import { trpc } from '../lib/trpc.js'
+import { useTRPCClient } from '../lib/trpc.js'
 import { applyQueuedNoteChanges, offlineQueue, type NoteRow } from '../lib/offlineQueue.js'
 import { resolveListKey } from '../lib/listKeys.js'
 import { normalizeNote, stripNote, type DecryptedNote, type DecryptedTag } from '../lib/notesModel.js'
@@ -54,7 +54,7 @@ export function useListKeys(lists: DecryptedList[] | undefined): ListKeys {
  * what changed since.
  */
 export function useAllNotes(keys: ListKeys) {
-  const utils = trpc.useUtils()
+  const client = useTRPCClient()
   const queryClient = useQueryClient()
   const revision = useSyncExternalStore(offlineQueue.subscribe, offlineQueue.getRevision)
   const listIds = [...keys.keys()]
@@ -63,7 +63,7 @@ export function useAllNotes(keys: ListKeys) {
       queryKey: notesQueryKey(listId),
       queryFn: async () => {
         const previous = queryClient.getQueryData<NotesCache>(notesQueryKey(listId))
-        const response = await utils.client.notes.sync.query({ listId, since: previous?.cursor ?? 0 })
+        const response = await client.notes.sync.query({ listId, since: previous?.cursor ?? 0 })
         return mergeSync(previous, response)
       },
       refetchInterval: 60_000,

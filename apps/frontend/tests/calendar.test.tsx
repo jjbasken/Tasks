@@ -4,6 +4,7 @@ import { act } from 'react'
 import type { ClientRect, CollisionDetection } from '@dnd-kit/core'
 import { toLocalISODate } from '@tasks/shared'
 import type { DecryptedTask } from '../src/hooks/useTasks.js'
+import type { AppRouter } from '../../backend/src/router.js'
 
 const rect = (left: number, top: number, width: number, height: number): ClientRect =>
   ({ left, top, width, height, right: left + width, bottom: top + height })
@@ -254,25 +255,23 @@ describe('calendar preferences on TasksPage', () => {
     const dom = await setupDom()
     const { createRoot } = await import('react-dom/client')
     const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
-    const { httpLink } = await import('@trpc/client')
-    const { getQueryKey } = await import('@trpc/react-query')
+    const { createTRPCClient, httpLink } = await import('@trpc/client')
+    const { createTRPCOptionsProxy } = await import('@trpc/tanstack-react-query')
     const { MemoryRouter } = await import('react-router')
     const { AuthProvider } = await import('../src/hooks/useAuth.js')
     const { session } = await import('../src/lib/session.js')
-    const { trpc } = await import('../src/lib/trpc.js')
+    const { TRPCProvider } = await import('../src/lib/trpc.js')
     const { TasksPage } = await import('../src/routes/TasksPage.js')
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
     const rows = (defaultView: 'now' | 'calendar') => [
       { id: 'personal', isPersonal: true, defaultView, encryptedName: '', encryptedListKey: '' },
     ]
-    const listKey = getQueryKey(trpc.lists.list, undefined, 'query')
-    queryClient.setQueryData(listKey, rows(initialView))
     const saveRequest = Promise.withResolvers<Response>()
     const saveStarted = Promise.withResolvers<void>()
     let savedView = initialView
     let requestedView = initialView
-    const client = trpc.createClient({
+    const client = createTRPCClient<AppRouter>({
       links: [httpLink({
         url: 'http://localhost/trpc',
         fetch: async (url, options) => {
@@ -285,6 +284,8 @@ describe('calendar preferences on TasksPage', () => {
         },
       })],
     })
+    const listKey = createTRPCOptionsProxy<AppRouter>({ client, queryClient }).lists.list.queryKey()
+    queryClient.setQueryData(listKey, rows(initialView))
     session.setToken('x.e30.x')
     session.setStretchKey(new Uint8Array(32))
     session.setPrivateKey('test')
@@ -292,13 +293,13 @@ describe('calendar preferences on TasksPage', () => {
     const root = createRoot(document.getElementById('root')!)
     const mountTasks = (show: boolean) => act(async () => {
       root.render(
-        <trpc.Provider client={client} queryClient={queryClient}>
-          <QueryClientProvider client={queryClient}>
+        <QueryClientProvider client={queryClient}>
+          <TRPCProvider trpcClient={client} queryClient={queryClient}>
             <AuthProvider>
               <MemoryRouter>{show && <TasksPage />}</MemoryRouter>
             </AuthProvider>
-          </QueryClientProvider>
-        </trpc.Provider>,
+          </TRPCProvider>
+        </QueryClientProvider>,
       )
     })
     try {

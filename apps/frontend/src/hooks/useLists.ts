@@ -1,6 +1,5 @@
-import { useIsMutating } from '@tanstack/react-query'
-import { getMutationKey } from '@trpc/react-query'
-import { trpc } from '../lib/trpc.js'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTRPC, useTRPCClient } from '../lib/trpc.js'
 import { useEffect } from 'react'
 import { unwrapListKey, readListName, encryptListName } from '../lib/listCrypto.js'
 import { useAuth } from './useAuth.js'
@@ -25,8 +24,10 @@ function viewOf(row: { defaultView?: unknown }): 'now' | 'calendar' {
 
 export function useListsList() {
   const { isLoggedIn } = useAuth()
-  const utils = trpc.useUtils()
-  const query = trpc.lists.list.useQuery(undefined, {
+  const trpc = useTRPC()
+  const client = useTRPCClient()
+  const queryClient = useQueryClient()
+  const query = useQuery(trpc.lists.list.queryOptions(undefined, {
     enabled: isLoggedIn,
     select: (rows): DecryptedList[] => {
       const stretchKey = session.getStretchKey()
@@ -44,7 +45,7 @@ export function useListsList() {
         }
       })
     },
-  })
+  }))
   useEffect(() => {
     if (!navigator.onLine) return
     const stretchKey = session.getStretchKey()
@@ -54,61 +55,67 @@ export function useListsList() {
     const keys = { stretchKey, privateKey, publicKey }
     const migrations = query.data?.filter(row => row.isOwner && row.needsNameMigration)
     if (!migrations?.length) return
-    Promise.all(migrations.map(row => utils.client.lists.rename.mutate({ listId: row.id, encryptedName: encryptListName(row.name, unwrapListKey(row.encryptedListKey, keys)) })))
-      .then(() => utils.lists.list.invalidate())
+    Promise.all(migrations.map(row => client.lists.rename.mutate({ listId: row.id, encryptedName: encryptListName(row.name, unwrapListKey(row.encryptedListKey, keys)) })))
+      .then(() => queryClient.invalidateQueries({ queryKey: trpc.lists.list.queryKey() }))
       .catch(() => { /* Retry migration on the next successful list fetch. */ })
-  }, [query.data, utils])
+  }, [query.data, client, queryClient, trpc])
   return query
 }
 
 export function useCreateList() {
-  const utils = trpc.useUtils()
-  return trpc.lists.create.useMutation({
-    onSuccess: () => utils.lists.list.invalidate(),
-  })
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  return useMutation(trpc.lists.create.mutationOptions({
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.lists.list.queryKey() }),
+  }))
 }
 
 export function useInviteToList() {
-  const utils = trpc.useUtils()
-  return trpc.lists.invite.useMutation({
-    onSuccess: () => utils.lists.list.invalidate(),
-  })
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  return useMutation(trpc.lists.invite.mutationOptions({
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.lists.list.queryKey() }),
+  }))
 }
 
 export function useDeleteList() {
-  const utils = trpc.useUtils()
-  return trpc.lists.delete.useMutation({
-    onSuccess: () => utils.lists.list.invalidate(),
-  })
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  return useMutation(trpc.lists.delete.mutationOptions({
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.lists.list.queryKey() }),
+  }))
 }
 
 export function useLeaveList() {
-  const utils = trpc.useUtils()
-  return trpc.lists.leave.useMutation({
-    onSuccess: () => utils.lists.list.invalidate(),
-  })
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  return useMutation(trpc.lists.leave.mutationOptions({
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.lists.list.queryKey() }),
+  }))
 }
 
 export function useSetListDefaultView() {
-  const utils = trpc.useUtils()
-  const mutationKey = getMutationKey(trpc.lists.setDefaultView)
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  const listKey = trpc.lists.list.queryKey()
+  const mutationKey = trpc.lists.setDefaultView.mutationKey()
   // The mutation cache outlives TasksPage, including when the user switches routes.
   const isPending = useIsMutating({ mutationKey, exact: true }) > 0
-  const mutation = trpc.lists.setDefaultView.useMutation({
+  const mutation = useMutation(trpc.lists.setDefaultView.mutationOptions({
     onMutate: async ({ listId, view }) => {
-      await utils.lists.list.cancel()
-      const previous = utils.lists.list.getData()
-      utils.lists.list.setData(undefined, rows => rows?.map(r => (r.id === listId ? { ...r, defaultView: view } : r)))
+      await queryClient.cancelQueries({ queryKey: listKey })
+      const previous = queryClient.getQueryData(listKey)
+      queryClient.setQueryData(listKey, rows => rows?.map(r => (r.id === listId ? { ...r, defaultView: view } : r)))
       return { previous }
     },
     onError: (_err, _vars, context) => {
-      if (context?.previous) utils.lists.list.setData(undefined, context.previous)
+      if (context?.previous) queryClient.setQueryData(listKey, context.previous)
     },
-    onSettled: () => utils.lists.list.invalidate(),
-  })
+    onSettled: () => queryClient.invalidateQueries({ queryKey: listKey }),
+  }))
 
   function mutate(...args: Parameters<typeof mutation.mutate>) {
-    if (utils.lists.setDefaultView.isMutating() > 0) return
+    if (queryClient.isMutating({ mutationKey, exact: true }) > 0) return
     mutation.mutate(...args)
   }
 

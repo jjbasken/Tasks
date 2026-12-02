@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { trpc } from '../../lib/trpc.js'
+import { useTRPC, useTRPCClient } from '../../lib/trpc.js'
 import { useListsList } from '../../hooks/useLists.js'
 import { encryptNote, encryptTag, notesQueryKey, useAllNotes, useListKeys } from '../../hooks/useNotes.js'
 import { useNetworkStatus } from '../../hooks/useNetworkStatus.js'
@@ -14,7 +14,8 @@ export function NotesBackup() {
   const keys = useListKeys(lists)
   const usable = lists.filter(l => keys.has(l.id))
   const { notes, tags, isLoading, error: loadError } = useAllNotes(keys)
-  const utils = trpc.useUtils()
+  const trpc = useTRPC()
+  const client = useTRPCClient()
   const queryClient = useQueryClient()
   const online = useNetworkStatus()
   const gate = useProtectionGate()
@@ -56,11 +57,11 @@ export function NotesBackup() {
       // Tags first, so a partially completed import never shows notes whose tags are missing.
       for (const chunk of tagChunks) {
         setStatus(`Importing… ${Math.round((done++ / total) * 100)}%`)
-        await utils.client.notes.importBatch.mutate({ listId: target, notes: [], tags: chunk })
+        await client.notes.importBatch.mutate({ listId: target, notes: [], tags: chunk })
       }
       for (const chunk of noteChunks) {
         setStatus(`Importing… ${Math.round((done++ / total) * 100)}%`)
-        await utils.client.notes.importBatch.mutate({ listId: target, notes: chunk, tags: [] })
+        await client.notes.importBatch.mutate({ listId: target, notes: chunk, tags: [] })
       }
       await queryClient.invalidateQueries({ queryKey: notesQueryKey(target) })
       const listName = usable.find(l => l.id === target)?.name ?? 'the list'
@@ -82,7 +83,7 @@ export function NotesBackup() {
     try {
       let attachments: Attachment[] = []
       if (online) {
-        const rows = await Promise.all(usable.map(l => utils.files.forList.fetch({ listId: l.id }).then(r => r.map(row => decryptMetadata(row, keys.get(l.id)!)))))
+        const rows = await Promise.all(usable.map(l => queryClient.fetchQuery(trpc.files.forList.queryOptions({ listId: l.id })).then(r => r.map(row => decryptMetadata(row, keys.get(l.id)!)))))
         attachments = rows.flat().filter((a): a is Attachment => !!a && a.uploaded)
       }
       const zip = await buildNotesArchive({

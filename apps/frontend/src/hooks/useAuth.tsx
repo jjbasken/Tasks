@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useEffect, type ReactNode } from '
 import { queryClient } from '../lib/queryClient.js'
 import { session } from '../lib/session.js'
 import { rememberOfflineAccount, unlockOfflineAccount, restoreOfflineData, watchOfflineData, flushOfflineData, forgetOfflineDevice, offlineStorageStatus } from '../lib/offlineVault.js'
-import { trpc } from '../lib/trpc.js'
+import { useTRPCClient } from '../lib/trpc.js'
 import {
   initCrypto, generateKdfSalt, deriveStretchKey, deriveServerPassword, generateKeypair,
   generateListKey, encryptSymmetric, decryptSymmetric,
@@ -29,7 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoggedIn, setIsLoggedIn] = useState(() => !!session.getToken())
   const [isAdmin, setIsAdmin] = useState(() => session.getIsAdmin())
   const [unlockCount, setUnlockCount] = useState(0)
-  const utils = trpc.useUtils()
+  const client = useTRPCClient()
 
   useEffect(() => watchOfflineData(queryClient), [])
 
@@ -53,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!navigator.onLine) return unlockOffline(username, passphrase)
     let challenge
     try {
-      challenge = await utils.client.auth.getLoginChallenge.query({ username })
+      challenge = await client.auth.getLoginChallenge.query({ username })
     } catch (error: any) {
       // Do not bypass an explicit authentication/rate-limit response.
       if (!error?.data && error?.cause) return unlockOffline(username, passphrase)
@@ -61,13 +61,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const stretchKey = await deriveStretchKey(passphrase, challenge.kdfSalt)
     const serverPassword = deriveServerPassword(stretchKey)
-    const result = await utils.client.auth.login.mutate({ username, passwordHash: serverPassword })
+    const result = await client.auth.login.mutate({ username, passwordHash: serverPassword })
     const encPrivKey: EncryptedBlob = JSON.parse(result.encryptedPrivateKey)
     const privateKeyB64 = decryptSymmetric(encPrivKey, stretchKey)
     session.setToken(result.token)
     try {
       queryClient.clear()
-      const userInfo = await utils.client.users.search.query({ username })
+      const userInfo = await client.users.search.query({ username })
       if (!userInfo) throw new Error('Account not found')
       await finishUnlock(stretchKey, privateKeyB64, userInfo.publicKey)
       try {
@@ -83,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function finishUnlock(stretchKey: Uint8Array, privateKey: string, publicKey: string) {
-    const me = await utils.client.users.me.query()
+    const me = await client.users.me.query()
     if (!me.id) throw new Error('Account not found')
     session.setStretchKey(stretchKey)
     session.setPrivateKey(privateKey)
@@ -119,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const encListKey = encryptSymmetric(listKey, stretchKey)
     const encListName = encryptSymmetric('Personal', fromBase64(listKey))
     const serverPassword = deriveServerPassword(stretchKey)
-    await utils.client.auth.register.mutate({
+    await client.auth.register.mutate({
       username, email,
       passwordHash: serverPassword,
       publicKey,
@@ -135,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Revoke the token server-side first. Clearing localStorage alone leaves a
     // captured token valid for anyone who captured it.
     try {
-      await utils.client.auth.logout.mutate()
+      await client.auth.logout.mutate()
     } catch {
       // Offline or already-invalid token — clear locally regardless.
     }

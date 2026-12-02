@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import { trpc } from '../lib/trpc.js'
+import { useQuery } from '@tanstack/react-query'
+import { useTRPC } from '../lib/trpc.js'
 import { encryptSymmetric, decryptSymmetric, fromBase64 } from '@tasks/shared'
 import type { TaskPayload } from '@tasks/shared'
 import { applyQueuedChanges, offlineQueue } from '../lib/offlineQueue.js'
@@ -8,7 +9,8 @@ export type DecryptedTask = TaskPayload & { id: string; createdAt: number; updat
 
 export function useTaskList(listId: string, listKeyB64: string | null) {
   const revision = useSyncExternalStore(offlineQueue.subscribe, offlineQueue.getRevision)
-  const query = trpc.tasks.list.useQuery({ listId }, { enabled: !!listId && !!listKeyB64 })
+  const trpc = useTRPC()
+  const query = useQuery(trpc.tasks.list.queryOptions({ listId }, { enabled: !!listId && !!listKeyB64 }))
   const data = useMemo(() => {
     if (!listKeyB64) return []
     const key = fromBase64(listKeyB64)
