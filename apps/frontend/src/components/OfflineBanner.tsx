@@ -30,7 +30,7 @@ export function OfflineBanner() {
       {showStatus && (
         <div className={`offline-banner${isOnline ? ' offline-banner--syncing' : ''}`}>
           {storageError ? <span role="alert">{storageError}{pending && ` ${pending}.`}</span>
-            : needsUnlock ? <span>Unlocked offline{pending ? ` · ${pending}` : ''}.{!onLoginPage && <> <Link to="/login">Sign in to sync</Link></>}</span>
+            : needsUnlock ? <span>Unlocked offline{pending ? ` · ${pending}` : ''}.{!onLoginPage && <> <a href="/api/access-login">Sign in to sync</a></>}</span>
             : error ? <span role="alert">{error}{pending && ` ${pending}.`} <button onClick={sync}>Retry sync</button> <Link to="/login">Unlock again</Link></span>
             : isOnline ? (
               <>

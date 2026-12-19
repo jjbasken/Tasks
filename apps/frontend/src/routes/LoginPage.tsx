@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, Link } from 'react-router'
+import { useNavigate, useSearchParams, Link } from 'react-router'
 import { useAuth } from '../hooks/useAuth.js'
 import { useQuery } from '@tanstack/react-query'
 import { useTRPC } from '../lib/trpc.js'
@@ -9,6 +9,8 @@ export function LoginPage() {
   const trpc = useTRPC()
   const { data: bootstrapData } = useQuery(trpc.auth.isBootstrap.queryOptions())
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const requireOnline = params.get('sync') === '1'
   const [username, setUsername] = useState('')
   const [passphrase, setPassphrase] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -19,7 +21,7 @@ export function LoginPage() {
     setError(null)
     setLoading(true)
     try {
-      await login(username, passphrase)
+      await login(username, passphrase, requireOnline)
       navigate('/tasks')
     } catch (err: any) {
       setError(err?.message ?? 'Login failed')
@@ -36,8 +38,12 @@ export function LoginPage() {
           <span className="auth-logo-name">Tasks</span>
         </div>
         <h1 className="auth-heading">Welcome back</h1>
-        <p className="auth-sub">Unlock your encrypted vault</p>
-        <p className="hint-text">Your vault locks when this app closes. After signing in once, you can unlock saved data offline with your passphrase.</p>
+        <p className="auth-sub">{requireOnline ? 'Sign in to sync' : 'Unlock your encrypted vault'}</p>
+        {requireOnline ? (
+          <p className="hint-text">Need your saved tasks without a connection? <Link to="/login">Return to regular sign-in</Link></p>
+        ) : (
+          <p className="hint-text">Your vault locks when this app closes. After signing in once, you can unlock saved data offline with your passphrase.</p>
+        )}
         <form onSubmit={handleSubmit}>
           <div className="form-field">
             <label className="form-label">Username</label>

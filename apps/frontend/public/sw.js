@@ -28,6 +28,8 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
   if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname === '/api' || url.pathname.startsWith('/api/')) return
+  // Cloudflare Access may visit this host while signing into another app.
+  if (url.pathname === '/cdn-cgi' || url.pathname.startsWith('/cdn-cgi/')) return
   // All SPA routes, including links never opened before, share the cached shell.
   // Only build-listed files are served from this cache; API data is handled by
   // the app's encrypted account cache, never by the worker.
