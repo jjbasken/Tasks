@@ -43,9 +43,17 @@ it('opens an unvisited deep link offline without starting a network request', as
   expect(instance.network).toEqual([])
 })
 
+it('lets Cloudflare complete cross-app sign-in before returning to the original site', () => {
+  const { handlers } = worker()
+  handlers.fetch({
+    request: { url: 'https://tasks.test/cdn-cgi/access/authorized?nonce=123', method: 'GET', mode: 'navigate' },
+    respondWith: () => { throw new Error('must not serve the Tasks shell') },
+  })
+})
+
 it('leaves API, external, and write requests alone and cleans only its own caches', async () => {
   const instance = worker()
-  for (const [url, method] of [['https://tasks.test/api/trpc', 'GET'], ['https://tasks.test/api', 'GET'], ['https://external.test/index.html', 'GET'], ['https://tasks.test/notes', 'POST']]) {
+  for (const [url, method] of [['https://tasks.test/api/access-login', 'GET'], ['https://tasks.test/api/trpc', 'GET'], ['https://tasks.test/api', 'GET'], ['https://external.test/index.html', 'GET'], ['https://tasks.test/notes', 'POST']]) {
     instance.handlers.fetch({ request: { url, method, mode: 'navigate' }, respondWith: () => { throw new Error('must not intercept') } })
   }
   let lifetime!: Promise<void>

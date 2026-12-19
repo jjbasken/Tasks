@@ -14,7 +14,7 @@ type AuthContextType = {
   isAdmin: boolean
   /** Changes on every unlock, including an online sign-in after an offline unlock. */
   unlockCount: number
-  login: (username: string, passphrase: string) => Promise<void>
+  login: (username: string, passphrase: string, requireOnline?: boolean) => Promise<void>
   register: (username: string, email: string, passphrase: string, isAdmin?: boolean) => Promise<void>
   unlockDevice: (token: string, bundle: DeviceKeyBundle) => Promise<void>
   logout: () => Promise<void>
@@ -48,15 +48,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnlockCount(n => n + 1)
   }
 
-  async function login(username: string, passphrase: string) {
+  async function login(username: string, passphrase: string, requireOnline = false) {
     await initCrypto()
-    if (!navigator.onLine) return unlockOffline(username, passphrase)
+    if (!navigator.onLine) {
+      if (requireOnline) throw new Error('Connect to the internet to sign in for sync.')
+      return unlockOffline(username, passphrase)
+    }
     let challenge
     try {
       challenge = await client.auth.getLoginChallenge.query({ username })
     } catch (error: any) {
       // Do not bypass an explicit authentication/rate-limit response.
-      if (!error?.data && error?.cause) return unlockOffline(username, passphrase)
+      if (!error?.data && error?.cause) {
+        if (requireOnline) throw new Error('Could not reach Tasks. Check your connection and retry sign-in.')
+        return unlockOffline(username, passphrase)
+      }
       throw error
     }
     const stretchKey = await deriveStretchKey(passphrase, challenge.kdfSalt)
