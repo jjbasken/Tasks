@@ -2,19 +2,7 @@
 # Applied only to the tunnel container scan. Each entry expires; when it
 # does, the scan fails again — bump cloudflared or re-review then.
 #
-# cloudflared 2026.12.0 (latest release as of 2026-12-09) ships a statically
-# linked Go binary on a Debian 13 base. The flagged packages are base-image
-# libraries that cloudflared, the container's only process, never loads.
-vulnerabilities:
-  - id: CVE-2026-107494
-    statement: Debian libssl3t64 QUIC DoS, fix deferred by Debian; cloudflared is static Go and does not load libssl
-    expired_at: 2026-12-31
-  - id: CVE-2026-124709
-    statement: Debian libssl3t64 QUIC memory-leak DoS, fix deferred by Debian; cloudflared is static Go and does not load libssl
-    expired_at: 2026-12-31
-  - id: CVE-2026-124851
-    statement: Debian libzstd1 info disclosure; fixed in 1.5.7+dfsg-1+deb13u1, awaiting cloudflared rebuild; not loaded by cloudflared
-    expired_at: 2026-12-31
-  - id: CVE-2026-136270
-    statement: Debian libc6 OUTPUT_CHARSET issue; fixed in 2.41-12+deb13u6, still unrebuilt in cloudflared 2026.12.0; cloudflared is statically linked Go and does not load libc
-    expired_at: 2026-12-31
+# cloudflared 2026.12.2 (latest release as of 2026-12-19) scans clean at
+# HIGH/CRITICAL, so nothing is currently accepted. Add entries here with a
+# statement and an expired_at date only when an upstream fix is unavailable.
+vulnerabilities: []
