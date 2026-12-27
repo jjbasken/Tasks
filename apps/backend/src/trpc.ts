@@ -3,7 +3,9 @@ import { eq, count } from 'drizzle-orm'
 import type { AppContext } from './context.js'
 import { users } from './db/schema.js'
 
-const t = initTRPC.context<AppContext>().create()
+// isDev only controls whether error responses carry stack traces. It defaults to
+// NODE_ENV !== 'production', so pin it: a missing variable must not expose them.
+const t = initTRPC.context<AppContext>().create({ isDev: false })
 
 export const router = t.router
 export const publicProcedure = t.procedure
