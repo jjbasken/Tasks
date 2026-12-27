@@ -15,6 +15,7 @@ COPY apps/backend/ ./apps/backend/
 COPY packages/shared/ ./packages/shared/
 
 WORKDIR /app/apps/backend
+ENV NODE_ENV=production
 USER bun
 EXPOSE 3001
 CMD ["bun", "run", "src/index.ts"]
